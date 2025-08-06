@@ -1,0 +1,207 @@
+---
+jupyter: python3
+---
+
+```{python}
+
+# Integrate sqlite with Python 
+import pandas as pd
+import sqlite3
+# Connect to the database (or create it if it doesn't exist)
+conn = sqlite3.connect('/Users/alyssarocha/Desktop/AD 599/Project/northwind.db')
+cursor = conn.cursor()
+```
+
+```{python}
+"""This function shows the headers of the tables in the database."""
+
+cursor.execute("SELECT name FROM sqlite_master WHERE type='table';")
+tables = cursor.fetchall()
+
+print("Tables in the database:")
+for table in tables:
+    print(table[0])
+```
+
+```{python}
+
+"""This function shows the data in a specified table."""
+def show_table_contents(db_path, table_name):
+    try:
+        conn = sqlite3.connect(db_path)
+        cursor = conn.cursor()
+
+        cursor.execute(f"SELECT * FROM {table_name}")
+        columns = [description[0] for description in cursor.description]
+        rows = cursor.fetchall()
+        print(" | ".join(columns))
+        print("-" * 40)
+        
+        for row in rows:
+            print(" | ".join(str(cell) for cell in row))
+
+    except sqlite3.Error as e:
+        print(f"Error: {e}")
+    finally:
+        conn.close()
+```
+
+
+```{python}
+def execute_query(query):
+    cursor.execute(query)
+    return cursor.fetchall()
+```
+
+
+```{python}
+""" Part 2: Monthly Sales Trend Analysis (1 Points)
+Objective: Analyze monthly sales trends to identify peak sales periods.
+Tasks:
+1.	Aggregate total sales for each month.Calculate the month-over-month sales growth. 
+    Run everything in SQL Python integration. (Executing SQL queries directly in Python)
+2.	Build a Visualization of the Sales Trends in Python.
+"""
+
+query = """ 
+WITH MonthlySales AS (
+    SELECT 
+        strftime('%Y-%m', o.OrderDate) AS SalesMonth,
+        SUM(od.UnitPrice * od.Quantity * (1 - od.Discount)) AS TotalSales
+    FROM 
+        Orders o
+    JOIN 
+        [Order Details] od ON o.OrderID = od.OrderID
+    GROUP BY 
+        SalesMonth),
+SalesWithGrowth AS (
+    SELECT 
+        SalesMonth,
+        TotalSales,
+        LAG(TotalSales) OVER (ORDER BY SalesMonth) AS PrevMonthSales
+    FROM MonthlySales)
+SELECT 
+    SalesMonth,TotalSales,
+    PrevMonthSales,
+    ROUND(
+        CASE 
+            WHEN PrevMonthSales IS NOT NULL AND PrevMonthSales != 0 THEN 
+                ((TotalSales - PrevMonthSales) / PrevMonthSales) * 100
+            ELSE NULL
+        END, 2) AS MoM_Growth_Percent
+FROM 
+    SalesWithGrowth;"""
+```
+
+```{python}
+df2 = pd.read_sql_query(query, conn)
+df2.head()
+```
+
+```{python}
+
+import matplotlib.pyplot as plt
+
+df2['SalesMonth'] = pd.to_datetime(df2['SalesMonth'])
+df2.sort_values('SalesMonth', inplace=True)
+
+plt.figure(figsize=(12, 6))
+plt.plot(df2['SalesMonth'], df2['TotalSales'], label='Total Sales')
+plt.title('Monthly Sales')
+plt.xlabel('Sales Month')
+plt.ylabel('Sales')
+plt.xticks(rotation=45)
+plt.legend()
+plt.tight_layout()
+plt.show()
+```
+
+
+```{python}
+query = """
+   SELECT
+    o.ShipCountry AS Country,
+    c.CategoryName AS Category,
+    SUM(od.UnitPrice * od.Quantity * (1 - od.Discount)) AS TotalSales
+FROM
+    [Order Details] od
+JOIN
+    Products p ON od.ProductID = p.ProductID
+JOIN
+    Categories c ON p.CategoryID = c.CategoryID
+JOIN
+    Orders o ON od.OrderID = o.OrderID
+GROUP BY
+    o.ShipCountry,
+    c.CategoryName
+ORDER BY
+    TotalSales DESC;"""
+```
+
+```{python}
+df4 = pd.read_sql_query(query, conn)
+df4
+```
+
+```{python}
+import plotly.express as px
+
+fig = px.treemap(
+    df4,
+    path=['Category', 'Country'],
+    values='TotalSales',
+    color='Category',
+    title='Sales Distribution by Category and Country'
+)
+
+fig.show()
+```
+
+```{python}
+query = """SELECT * 
+FROM orders o
+LEFT JOIN customers c ON o.customerid = c.customerid 
+LEFT JOIN [order details] od ON o.orderid = od.orderid  
+LEFT JOIN products p ON od.productid = p.productid;  
+"""
+
+```
+
+```{python}
+execute_query(query)
+```
+
+```{python}
+df= pd.read_sql_query(query, conn)
+len(df)
+```
+
+```{python}
+df.columns
+```
+
+```{python}
+df.to_csv('/Users/alyssarocha/Desktop/AD 599/Project/northwind_data.csv', index=False)
+```
+
+```{python}
+#create a query to retrieve a unique list of customers and suppliers
+query = """SELECT
+    EmployeeID,
+    SUM(UnitPrice * Quantity * (1 - Discount)) AS TotalSales,
+    RANK() OVER (ORDER BY SUM(UnitPrice * Quantity * (1 - Discount)) DESC) AS SalesRank
+FROM
+    Orders o
+JOIN
+    [Order Details] od ON o.OrderID = od.OrderID
+GROUP BY
+    EmployeeID;"""  
+
+print("Unique Customers and Suppliers:")
+cursor.execute(query)
+results = cursor.fetchall() 
+results 
+
+df1= pd.DataFrame(results, columns=['EmployeeID', 'TotalSales', 'SalesRank'])
+```
+
